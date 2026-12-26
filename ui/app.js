@@ -1,0 +1,368 @@
+// Wave Science browser shell: the stand-in for PluginGUI + PluginProcessor.
+// UI state lives here and is pushed to the audio worklet as parameters, the
+// same parameter set the JUCE build exposes to the host.
+
+(function () {
+  'use strict';
+
+  const P = window.WSProduct, SLOTS = P.slots;
+  const $ = id => document.getElementById(id);
+  const clamp = v => Math.min(1, Math.max(0, v));
+  const copy = o => JSON.parse(JSON.stringify(o));
+
+  // ---------- State (mirrors ParameterID + slot params) ----------
+  const GAIN_MIN = -60, GAIN_MAX = 12;
+  function initState() {
+    return {
+      inputGain: 0, tone: 0, stereo: 100, dryWetMix: 100, limiterHardness: 0, outputGain: 0,
+      slots: SLOTS.map(d => ({ x: d.defaultX, y: d.defaultY, xOn: 1, yOn: 1, mode: d.defaultMode, aux: d.aux ? d.aux.def : 0 }))
+    };
+  }
+  let state = initState();
+
+  // ---------- Audio ----------
+  let ctx = null, ready = null, node = null, post = null, playing = false, source = 'keys';
+  let demo = {}, fileBuffer = null, micStream = null, srcNodes = [];
+  const meters = { inPeak: 0, outPeak: 0 };
+  window.WSMeters = meters;
+
+  function ensureAudio() { return ready || (ready = setupAudio()); }
+  async function setupAudio() {
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    ctx.resume();                      // must happen inside the tap on iOS
+    try {
+      if (window.WS_WORKLET_TEXT) {
+        await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([window.WS_WORKLET_TEXT], { type: 'text/javascript' })));
+      } else {
+        for (const f of ['product/slots.js', 'product/stages.js', 'engine/engine-worklet.js']) {
+          await ctx.audioWorklet.addModule(f + '?v=' + window.WS_BUILD);
+        }
+      }
+      node = new AudioWorkletNode(ctx, 'wave-science', {
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
+        channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers'
+      });
+      node.port.onmessage = e => { if (e.data.type === 'meter') Object.assign(meters, e.data); };
+      post = m => node.port.postMessage(m);
+    } catch (err) {
+      // Single-file build where the host blocks worklets: same engine, run
+      // on the page.
+      if (!window.WSEngine) throw err;
+      const engine = new window.WSEngine(ctx.sampleRate);
+      node = ctx.createScriptProcessor(1024, 2, 2);
+      node.onaudioprocess = e => {
+        const i = e.inputBuffer, o = e.outputBuffer, iL = i.getChannelData(0), iR = i.getChannelData(1), oL = o.getChannelData(0), oR = o.getChannelData(1);
+        let a = 0, b = 0;
+        for (let k = 0; k < 1024; k += 128) {
+          engine.process(iL.subarray(k, k + 128), iR.subarray(k, k + 128), null, null, oL.subarray(k, k + 128), oR.subarray(k, k + 128), 128);
+        }
+        for (let k = 0; k < 1024; k++) { a = Math.max(a, Math.abs(iL[k])); b = Math.max(b, Math.abs(oL[k])); }
+        meters.inPeak = a; meters.outPeak = b;
+      };
+      post = m => window.WSApplyMessage(engine, copy(m));
+      window.WS_FALLBACK = true;
+    }
+    node.connect(ctx.destination);
+    pushState();
+  }
+  const send = (id, value) => { if (post) post({ type: 'param', id: id, value: value }); };
+  const sendSlot = (s, key, value) => { if (post) post({ type: 'slot', slot: s, key: key, value: value }); };
+  const pushState = () => { if (post) post({ type: 'state', state: copy(state) }); };
+
+  // Only the source stops. The engine keeps running, so tails ring out.
+  function stopSources() {
+    srcNodes.forEach(n => { try { if (n.stop) n.stop(); } catch (e) {} n.disconnect(); });
+    srcNodes = [];
+  }
+  function micOff() {
+    if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  }
+  async function start() {
+    try { await ensureAudio(); } catch (e) { status('audio is blocked here'); return false; }
+    if (ctx.state !== 'running') await ctx.resume();
+    stopSources();
+    if (source !== 'mic') micOff();
+    if (source === 'mic') {
+      try {
+        micStream = micStream || await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      } catch (e) { status('no mic access'); return false; }
+      const m = ctx.createMediaStreamSource(micStream);
+      m.connect(node); srcNodes.push(m);
+      status('use headphones with the mic');
+      return true;
+    }
+    if (source === 'file' && !fileBuffer) { $('fileInput').click(); return false; }
+    const buf = source === 'file' ? fileBuffer : demo[source] || (demo[source] = await window.WSDemo[source](ctx.sampleRate));
+    const n = ctx.createBufferSource();
+    n.buffer = buf; n.loop = true; n.connect(node); n.start();
+    srcNodes.push(n);
+    status('');
+    return true;
+  }
+  function showPlaying(on) {
+    playing = on;
+    $('play').classList.toggle('playing', on);
+    $('play').setAttribute('aria-label', on ? 'stop' : 'play');
+  }
+  function status(t) { $('status').textContent = t; }
+  function selectSource(s) {
+    source = s;
+    document.querySelectorAll('#source button').forEach(b => b.classList.toggle('on', b.dataset.src === s));
+  }
+  $('play').addEventListener('click', async () => {
+    if (playing) { stopSources(); micOff(); showPlaying(false); status(''); }
+    else showPlaying(await start());
+  });
+  document.querySelectorAll('#source button').forEach(b => b.addEventListener('click', async () => {
+    const s = b.dataset.src;
+    if (s === 'file') { $('fileInput').click(); return; }
+    selectSource(s);
+    if (playing) showPlaying(await start());
+  }));
+  $('fileInput').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    status('loading');
+    try {
+      await ensureAudio();
+      fileBuffer = await ctx.decodeAudioData(await f.arrayBuffer());
+    } catch (err) { status('that file did not load'); return; }
+    selectSource('file');
+    showPlaying(await start());
+    if (playing) status(f.name.length > 40 ? f.name.slice(0, 38) + '...' : f.name);
+  });
+
+  // ---------- Panel ----------
+  const panel = $('panel');
+  const BOX = 178, BX = 12, BY = 146;
+
+  const pills = SLOTS.map((def, s) => {
+    const el = document.createElement('div');
+    el.className = 'pill';
+    el.style.left = (22 + s * 228) + 'px';
+    el.style.background = def.colour;
+    el.innerHTML = '<div class="ro"><div class="rx"></div><div class="ry"></div></div>' +
+      '<div class="sw">' + window.WSIcons.glyphs[def.key].map((g, m) =>
+        '<button data-m="' + m + '" aria-label="' + def.modeNames[m] + '"><svg viewBox="0 0 16 16">' + g + '</svg></button>').join('') + '</div>' +
+      (def.aux ? '<div class="aux"><i></i><b></b><u></u></div>' : '') +
+      '<div class="xy"><div class="gx"></div><div class="gy"></div><span class="ttl">' + def.title + '</span><span class="axx">' +
+      def.xAxisName + '</span><span class="axy">' + def.yAxisName + '</span></div><div class="puck"></div>' +
+      '<svg class="ico" viewBox="0 0 140 170">' + window.WSIcons.apparatus[def.key].svg(def.colour) + '</svg>';
+    panel.appendChild(el);
+    const q = c => el.querySelector(c);
+    const p = { el: el, puck: q('.puck'), rx: q('.rx'), ry: q('.ry'), gx: q('.gx'), gy: q('.gy'), xy: q('.xy'), ico: q('.ico'),
+      aux: q('.aux'), modes: Array.from(el.querySelectorAll('.sw button')), timer: null, mem: {} };
+
+    let drag = false, lastTap = 0;
+    const move = e => {
+      const r = p.xy.getBoundingClientRect();
+      setPad(s, clamp((e.clientX - r.left) / r.width), clamp(1 - (e.clientY - r.top) / r.height));
+    };
+    el.addEventListener('pointerdown', e => {
+      if (e.target.closest('.sw, .aux')) return;
+      wake(s);
+      const now = performance.now();
+      if (now - lastTap < 300) { lastTap = 0; setPad(s, def.defaultX, def.defaultY); return; }
+      lastTap = now; drag = true;
+      el.setPointerCapture(e.pointerId); el.classList.add('drag');
+      move(e);
+    });
+    el.addEventListener('pointermove', e => { if (drag) move(e); });
+    const end = () => { drag = false; el.classList.remove('drag'); rest(s); };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') wake(s); });
+    el.addEventListener('pointerleave', () => { if (!drag) rest(s); });
+
+    p.modes.forEach((b, m) => b.addEventListener('click', () => {
+      state.slots[s].mode = m; sendSlot(s, 'mode', m);
+      renderPill(s); flash(def.modeNames[m]); wake(s); rest(s);
+    }));
+    if (p.aux) slider(p.aux, 10, v => { setAux(s, v); wake(s); }, () => setAux(s, def.aux.def), () => rest(s));
+    return p;
+  });
+
+  // Shared drag behaviour. inset is unscaled px between the hit area and
+  // the ends of the track.
+  function slider(el, inset, set, reset, done) {
+    let drag = false, lastTap = 0;
+    const move = e => {
+      const r = el.getBoundingClientRect(), i = inset * r.width / el.offsetWidth;
+      set(clamp((e.clientX - r.left - i) / (r.width - 2 * i)));
+    };
+    el.addEventListener('pointerdown', e => {
+      const now = performance.now();
+      if (now - lastTap < 300) { lastTap = 0; reset(); return; }
+      lastTap = now; drag = true; el.setPointerCapture(e.pointerId); move(e);
+    });
+    el.addEventListener('pointermove', e => { if (drag) move(e); });
+    const end = () => { drag = false; if (done) done(); };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  }
+
+  function wake(s) { clearTimeout(pills[s].timer); pills[s].el.classList.add('act'); }
+  function rest(s) { clearTimeout(pills[s].timer); pills[s].timer = setTimeout(() => pills[s].el.classList.remove('act'), 600); }
+  function setPad(s, x, y) {
+    state.slots[s].x = x; state.slots[s].y = y;
+    sendSlot(s, 'x', x); sendSlot(s, 'y', y); renderPill(s);
+  }
+  function setAux(s, v) {
+    state.slots[s].aux = v; sendSlot(s, 'aux', v); renderPill(s);
+    flash(SLOTS[s].aux.name + ' ' + SLOTS[s].aux.format(v));
+  }
+  function renderPill(s) {
+    const d = SLOTS[s], v = state.slots[s], p = pills[s], px = v.x * BOX, py = (1 - v.y) * BOX;
+    p.puck.style.left = (BX + px) + 'px'; p.puck.style.top = (BY + py) + 'px';
+    p.gx.style.top = py + 'px'; p.gy.style.left = px + 'px';
+    p.rx.textContent = 'X ' + d.formatX(v.x); p.ry.textContent = 'Y ' + d.formatY(v.y);
+    p.modes.forEach((b, m) => b.classList.toggle('on', m === v.mode));
+    if (p.aux) {
+      p.aux.querySelector('b').style.width = (v.aux * 102) + 'px';
+      p.aux.querySelector('u').style.left = (10 + v.aux * 102) + 'px';
+    }
+  }
+
+  // ---------- Compounds sliders ----------
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const gainUnity = (0 - GAIN_MIN) / (GAIN_MAX - GAIN_MIN);
+  const gainText = v => (v >= -0.005 ? '+' : '-') + Math.abs(v).toFixed(1) + ' dB';
+
+  const glyphDraw = {
+    level: n => { const r = lerp(2.3, 5.6, n); return '<circle cx="11" cy="8" r="' + r + '" fill="#fff"/>'; },
+    tone: n => {
+      const cycles = lerp(0.85, 4.2, n), amp = lerp(5.6, 2.3, n);
+      let d = '';
+      for (let i = 0; i <= 72; i++) {
+        const t = i / 72, x = lerp(1.5, 20.5, t), y = 8 - Math.sin(t * cycles * Math.PI * 2) * amp;
+        d += (i ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2);
+      }
+      return '<path d="' + d + '" fill="none" stroke="#fff" stroke-width="1.6"/>';
+    },
+    stereo: n => {
+      const sep = lerp(0, 5.4, n);
+      return '<circle cx="' + (11 - sep) + '" cy="8" r="3.2" fill="none" stroke="#fff" stroke-width="1.5"/>' +
+        '<circle cx="' + (11 + sep) + '" cy="8" r="3.2" fill="none" stroke="#fff" stroke-width="1.5"/>';
+    },
+    wetdry: n => {
+      const cy = 10.2, r = 4.5, apexY = lerp(cy - r, 0.8, n), w = lerp(r * 0.5523, 1.3, n), k = lerp(0, 4.2, n);
+      const d = 'M11 ' + apexY + ' C' + (11 + w) + ' ' + (apexY + k) + ' ' + (11 + r) + ' ' + (cy - r * 0.5523) + ' ' + (11 + r) + ' ' + cy +
+        ' A' + r + ' ' + r + ' 0 0 1 ' + (11 - r) + ' ' + cy +
+        ' C' + (11 - r) + ' ' + (cy - r * 0.5523) + ' ' + (11 - w) + ' ' + (apexY + k) + ' 11 ' + apexY + 'Z';
+      return '<path d="' + d + '" fill="#fff"/>';
+    },
+    limiter: n => {
+      const yBot = 13.8, yTop = 2.6, xL = 1.5, xR = 20.5, kx = lerp(8.5, 15.5, n), grip = lerp(6, 0.6, n);
+      const preX = kx - grip, preY = yBot - (yBot - yTop) * ((preX - xL) / (kx - xL));
+      return '<path d="M' + xL + ' ' + yBot + ' L' + preX + ' ' + preY + ' Q' + kx + ' ' + yTop + ' ' + (kx + grip * 0.6) + ' ' + yTop +
+        ' L' + xR + ' ' + yTop + '" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/>';
+    }
+  };
+
+  const rows = [
+    { id: 'inputGain', label: 'input', min: GAIN_MIN, max: GAIN_MAX, def: 0, detent: gainUnity, glyph: 'level', fmt: gainText, step: 0.1 },
+    { id: 'tone', label: 'tone', min: -100, max: 100, def: 0, detent: 0.5, glyph: 'tone',
+      fmt: v => (v >= 0 ? '+' : '-') + Math.abs(Math.round(v)), step: 1 },
+    { id: 'stereo', label: 'stereo', min: 0, max: 200, def: 100, detent: 0.5, glyph: 'stereo', fmt: v => Math.round(v) + '%', step: 1 },
+    { id: 'dryWetMix', label: 'wet/dry', min: 0, max: 100, def: 100, glyph: 'wetdry', fmt: v => Math.round(v) + '%', step: 1 },
+    { id: 'limiterHardness', label: 'limiter', min: 0, max: 100, def: 0, glyph: 'limiter',
+      fmt: v => v <= 0 ? 'soft' : v >= 100 ? 'hard' : Math.round(v) + '%', step: 1 },
+    { id: 'outputGain', label: 'output', min: GAIN_MIN, max: GAIN_MAX, def: 0, detent: gainUnity, glyph: 'level', fmt: gainText, step: 0.1 }
+  ];
+
+  panel.insertAdjacentHTML('beforeend',
+    '<button class="btn" id="name">init</button><input class="btn" id="edit" type="text" maxlength="24" aria-label="preset name" hidden>' +
+    '<button class="btn" id="prev" aria-label="previous preset"><svg viewBox="0 0 18 18"><path d="M11 4L6 9L11 14"/></svg></button>' +
+    '<button class="btn" id="save">save</button>' +
+    '<button class="btn" id="next" aria-label="next preset"><svg viewBox="0 0 18 18"><path d="M7 4L12 9L7 14"/></svg></button>' +
+    '<div class="title">' + P.name + '</div><div class="sub"><span>' + P.subtitle + '</span><span>' + P.version + '</span></div>');
+
+  rows.forEach((row, i) => {
+    const el = row.el = document.createElement('div');
+    el.className = 'sl'; el.style.top = (160 + i * 67) + 'px';
+    el.innerHTML = '<svg class="g" viewBox="-4 -1 30 18"></svg><div class="tr"></div>' +
+      (row.detent !== undefined ? '<div class="ce" style="left:' + (row.detent * 244) + 'px"></div>' : '') +
+      '<div class="fi"></div><div class="th"></div><span class="lb">' + row.label + '</span><span class="vl"></span>';
+    panel.appendChild(el);
+    slider(el, 0, n => {
+      if (row.detent !== undefined && Math.abs(n - row.detent) < 0.02) return setRow(row, row.def);
+      setRow(row, Math.round((row.min + n * (row.max - row.min)) / row.step) * row.step);
+    }, () => setRow(row, row.def));
+  });
+  function setRow(row, v) { state[row.id] = v; send(row.id, v); renderRow(row); }
+  function renderRow(row) {
+    const v = state[row.id], n = (v - row.min) / (row.max - row.min), q = c => row.el.querySelector(c);
+    const from = row.id === 'tone' || row.id === 'stereo' ? 0.5 : 0;
+    q('.th').style.left = (n * 244) + 'px';
+    q('.fi').style.left = (Math.min(n, from) * 244) + 'px'; q('.fi').style.width = (Math.abs(n - from) * 244) + 'px';
+    q('.g').innerHTML = glyphDraw[row.glyph](n);
+    q('.vl').textContent = row.fmt(v);
+  }
+
+  // ---------- Presets ----------
+  const STORE = 'wavescience.presets.v1';
+  const factory = P.presets.map(pr => {
+    const st = initState();
+    if (pr.slots) pr.slots.forEach((v, i) => Object.assign(st.slots[i], { x: v[0], y: v[1], mode: v[2] }, v[3] === null ? {} : { aux: v[3] }));
+    return { name: pr.name, state: st };
+  });
+  let user = [], index = 0, flashTimer = null;
+  try { user = JSON.parse(localStorage.getItem(STORE)) || []; } catch (e) {}
+  const all = () => factory.concat(user);
+
+  function flash(text) {
+    clearTimeout(flashTimer);
+    $('name').textContent = text; $('name').classList.add('flash');
+    flashTimer = setTimeout(showName, 1800);
+  }
+  function showName() { clearTimeout(flashTimer); $('name').classList.remove('flash'); $('name').textContent = all()[index].name; }
+  function apply(i) {
+    const list = all();
+    index = (i + list.length) % list.length;
+    state = copy(list[index].state);
+    pushState(); renderAll(); showName();
+  }
+  $('prev').addEventListener('click', () => apply(index - 1));
+  $('next').addEventListener('click', () => apply(index + 1));
+  $('name').addEventListener('click', () => apply(index));
+  $('save').addEventListener('click', () => {
+    $('name').hidden = true; $('edit').hidden = false;
+    $('edit').value = index >= factory.length ? all()[index].name : 'user ' + (user.length + 1);
+    $('edit').focus(); $('edit').select();
+  });
+  function closeEdit(save) {
+    if ($('edit').hidden) return;
+    const name = $('edit').value.trim();
+    $('edit').hidden = true; $('name').hidden = false;
+    window.scrollTo(0, 0);
+    if (!save || !name) return;
+    const at = user.findIndex(p => p.name === name), entry = { name: name, state: copy(state) };
+    if (at >= 0) user[at] = entry; else user.push(entry);
+    index = factory.length + (at >= 0 ? at : user.length - 1);
+    try { localStorage.setItem(STORE, JSON.stringify(user)); } catch (e) {}
+    showName();
+  }
+  $('edit').addEventListener('keydown', e => { if (e.key === 'Enter') closeEdit(true); if (e.key === 'Escape') closeEdit(false); });
+  $('edit').addEventListener('blur', () => closeEdit(true));
+
+  function renderAll() { SLOTS.forEach((d, s) => renderPill(s)); rows.forEach(renderRow); }
+
+  // ---------- Icons ----------
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    SLOTS.forEach((d, s) => {
+      const v = state.slots[s];
+      window.WSIcons.apparatus[d.key].tick(pills[s].ico, dt,
+        { x: v.x, y: v.y, aux: v.aux, mode: v.mode, colour: d.colour, playing: playing, level: meters.inPeak, mem: pills[s].mem });
+    });
+    requestAnimationFrame(frame);
+  }
+
+  function fit() {
+    const r = $('stage').getBoundingClientRect();
+    $('app').style.transform = 'scale(' + Math.min(r.width / 1224, r.height / 737) + ')';
+  }
+  window.addEventListener('resize', fit);
+  fit(); renderAll(); requestAnimationFrame(frame);
+})();

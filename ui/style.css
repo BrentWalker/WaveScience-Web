@@ -1,0 +1,80 @@
+/* Panel geometry is the approved Sciences design: 1200 x 657, same as ES. */
+:root { --page: #302E41; --panel: #46435A; --btn: #33314A; --navy: #313043; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--page); color: #fff; overflow: hidden;
+  font-family: Inter, -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased; touch-action: none; user-select: none; -webkit-user-select: none; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid #ADCFDE; outline-offset: 2px; }
+#stage { position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  display: flex; align-items: center; justify-content: center; }
+#app { position: relative; width: 1200px; height: 721px; flex: none; }
+
+/* Test transport. Web only, not part of the plugin. */
+#bar { height: 64px; display: flex; align-items: center; gap: 14px; padding: 0 4px 8px; }
+#play { width: 52px; height: 48px; border-radius: 8px; background: var(--panel); display: flex; align-items: center; justify-content: center; }
+#play svg { width: 26px; height: 26px; }
+#play .i-stop, #play.playing .i-play { display: none; }
+#play.playing .i-stop { display: inline; }
+#play.playing { background: #3E7BA3; }
+.seg { display: flex; background: var(--panel); border-radius: 8px; overflow: hidden; }
+.seg button { height: 48px; padding: 0 22px; font-size: 17px; color: rgba(255,255,255,.6); }
+.seg button.on { background: #3E7BA3; color: #fff; }
+#status { font-size: 16px; color: #ADCFDE; }
+
+#panel { position: relative; width: 1200px; height: 657px; background: var(--panel); border-radius: 16px; }
+
+/* Pills */
+.pill { position: absolute; top: 32px; width: 202px; height: 598px; border-radius: 101px; cursor: grab; overflow: hidden; touch-action: none; }
+.pill.drag { cursor: grabbing; }
+.ro { position: absolute; top: 33px; left: 0; right: 0; text-align: center; font-size: 14.5px; line-height: 22px;
+  opacity: 0; transition: opacity .7s; font-variant-numeric: tabular-nums; }
+.pill.act .ro { opacity: 1; transition: opacity .12s; }
+.sw { position: absolute; top: 85px; left: 50%; transform: translateX(-50%); display: flex; border: 1px solid rgba(255,255,255,.5);
+  border-radius: 3px; overflow: hidden; opacity: .55; transition: opacity .4s; }
+.pill.act .sw { opacity: 1; }
+.sw button { width: 34px; height: 30px; display: flex; align-items: center; justify-content: center; border-left: 1px solid rgba(255,255,255,.35); }
+.sw button:first-child { border-left: 0; }
+.sw button.on { background: rgba(255,255,255,.32); }
+.sw svg { width: 18px; height: 18px; stroke: #fff; fill: none; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.aux { position: absolute; top: 116px; left: 40px; width: 122px; height: 26px; cursor: ew-resize; opacity: .55; transition: opacity .4s; touch-action: none; z-index: 3; }
+.pill.act .aux { opacity: 1; }
+.aux i { position: absolute; left: 10px; right: 10px; top: 11px; height: 2px; border-radius: 1px; background: rgba(255,255,255,.45); }
+.aux b { position: absolute; left: 10px; top: 10px; height: 4px; border-radius: 2px; background: #fff; }
+.aux u { position: absolute; top: 12px; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #fff; }
+.xy { position: absolute; left: 12px; top: 146px; width: 178px; height: 178px; border: 1px solid rgba(255,255,255,.75);
+  border-radius: 8px; opacity: 0; transition: opacity .7s; pointer-events: none; }
+.pill.act .xy { opacity: 1; transition: opacity .12s; }
+.xy .gx, .xy .gy { position: absolute; background: rgba(255,255,255,.4); }
+.xy .gx { left: 0; right: 0; height: 1px; } .xy .gy { top: 0; bottom: 0; width: 1px; }
+.xy .ttl { position: absolute; left: 8px; top: 6px; font-size: 11px; }
+.xy .axx { position: absolute; right: 8px; bottom: 5px; font-size: 10px; }
+.xy .axy { position: absolute; left: 5px; bottom: 8px; font-size: 10px; transform-origin: 0 100%; transform: translateX(12px) rotate(-90deg); }
+.puck { position: absolute; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: rgba(255,255,255,.72);
+  pointer-events: none; transition: box-shadow .2s; }
+.pill.act .puck { background: #fff; box-shadow: 0 0 0 6px rgba(255,255,255,.25), 0 0 14px rgba(255,255,255,.6); }
+.ico { position: absolute; left: 31px; top: 386px; width: 140px; height: 170px; overflow: visible; pointer-events: none; }
+
+/* Right column */
+.btn { position: absolute; background: var(--btn); border-radius: 4px; color: #fff; font-size: 14px; display: flex; align-items: center;
+  justify-content: center; white-space: nowrap; overflow: hidden; }
+.btn:active { background: #2b2940; }
+.btn svg { width: 18px; height: 18px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#name { left: 933px; top: 32px; width: 244px; height: 46px; }
+#name.flash { color: #ADCFDE; }
+#edit { left: 933px; top: 32px; width: 244px; height: 46px; border: 1px solid #ADCFDE; text-align: center; outline: none;
+  font-family: inherit; user-select: text; -webkit-user-select: text; }
+#prev, #save, #next { top: 90px; width: 76px; height: 46px; }
+#prev { left: 933px; } #save { left: 1017px; } #next { left: 1101px; }
+.sl { position: absolute; left: 933px; width: 244px; height: 62px; cursor: ew-resize; touch-action: none; }
+.sl .g { position: absolute; left: 107px; top: 0; width: 30px; height: 18px; overflow: visible; }
+.sl .tr { position: absolute; left: 0; right: 0; top: 24px; height: 2px; background: rgba(255,255,255,.45); border-radius: 1px; }
+.sl .fi { position: absolute; top: 23px; height: 4px; background: #fff; border-radius: 2px; }
+.sl .ce { position: absolute; top: 20px; width: 1px; height: 10px; background: rgba(255,255,255,.55); }
+.sl .th { position: absolute; top: 25px; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #fff;
+  box-shadow: 0 0 0 5px rgba(255,255,255,.28); }
+.sl .lb { position: absolute; left: 0; top: 34px; font-size: 13px; }
+.sl .vl { position: absolute; right: 0; top: 34px; font-size: 13px; color: rgba(255,255,255,.75); font-variant-numeric: tabular-nums; }
+.title { position: absolute; right: 23px; top: 566px; font-size: 38px; font-weight: 300; letter-spacing: -.4px; white-space: nowrap; }
+.sub { position: absolute; left: 933px; width: 244px; top: 616px; display: flex; justify-content: space-between; font-size: 11.5px; color: rgba(255,255,255,.85); }
