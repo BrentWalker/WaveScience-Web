@@ -1,5 +1,5 @@
 /* Panel geometry is the approved Sciences design: 1200 x 657, same as ES. */
-:root { --page: #302E41; --panel: #46435A; --btn: #33314A; --navy: #313043; }
+:root { --page: #302E41; --panel: #46435A; --btn: #33314A; --navy: #313043; --accent: #3E7BA3; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--page); color: #fff; overflow: hidden;
@@ -7,9 +7,12 @@ html, body { margin: 0; height: 100%; background: var(--page); color: #fff; over
   -webkit-font-smoothing: antialiased; touch-action: none; user-select: none; -webkit-user-select: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 button:focus-visible, input:focus-visible { outline: 2px solid #ADCFDE; outline-offset: 2px; }
-#stage { position: fixed; inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  display: flex; align-items: center; justify-content: center; }
-#app { position: relative; width: 1200px; height: 721px; flex: none; }
+body.wide { background: var(--panel); }
+#insets { position: fixed; visibility: hidden; pointer-events: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+/* Sized and turned by fit() in app.js. */
+#stage { position: fixed; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; }
+#app { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 
 /* Test transport. Web only, not part of the plugin. */
 #bar { height: 64px; display: flex; align-items: center; gap: 14px; padding: 0 4px 8px; }
@@ -17,10 +20,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ADCFDE; outline-
 #play svg { width: 26px; height: 26px; }
 #play .i-stop, #play.playing .i-play { display: none; }
 #play.playing .i-stop { display: inline; }
-#play.playing { background: #3E7BA3; }
+#play.playing { background: var(--accent); }
 .seg { display: flex; background: var(--panel); border-radius: 8px; overflow: hidden; }
 .seg button { height: 48px; padding: 0 22px; font-size: 17px; color: rgba(255,255,255,.6); }
-.seg button.on { background: #3E7BA3; color: #fff; }
+.seg button.on { background: var(--accent); color: #fff; }
 #status { font-size: 16px; color: #ADCFDE; }
 
 #panel { position: relative; width: 1200px; height: 657px; background: var(--panel); border-radius: 16px; }
@@ -56,19 +59,20 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ADCFDE; outline-
 .pill.act .puck { background: #fff; box-shadow: 0 0 0 6px rgba(255,255,255,.25), 0 0 14px rgba(255,255,255,.6); }
 .ico { position: absolute; left: 31px; top: 386px; width: 140px; height: 170px; overflow: visible; pointer-events: none; }
 
-/* Right column */
+/* Right column: 244 wide on the panel, wider on phones */
+#col { position: absolute; top: 32px; height: 598px; }
 .btn { position: absolute; background: var(--btn); border-radius: 4px; color: #fff; font-size: 14px; display: flex; align-items: center;
   justify-content: center; white-space: nowrap; overflow: hidden; }
 .btn:active { background: #2b2940; }
 .btn svg { width: 18px; height: 18px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-#name { left: 933px; top: 32px; width: 244px; height: 46px; }
+#name { left: 0; top: 0; width: 100%; height: 46px; }
 #name.flash { color: #ADCFDE; }
-#edit { left: 933px; top: 32px; width: 244px; height: 46px; border: 1px solid #ADCFDE; text-align: center; outline: none;
+#edit { left: 0; top: 0; width: 100%; height: 46px; font-size: 16px; border: 1px solid #ADCFDE; text-align: center; outline: none;
   font-family: inherit; user-select: text; -webkit-user-select: text; }
-#prev, #save, #next { top: 90px; width: 76px; height: 46px; }
-#prev { left: 933px; } #save { left: 1017px; } #next { left: 1101px; }
-.sl { position: absolute; left: 933px; width: 244px; height: 62px; cursor: ew-resize; touch-action: none; }
-.sl .g { position: absolute; left: 107px; top: 0; width: 30px; height: 18px; overflow: visible; }
+#prev, #save, #next { top: 58px; width: calc((100% - 16px) / 3); height: 46px; }
+#prev { left: 0; } #save { left: calc((100% - 16px) / 3 + 8px); } #next { right: 0; }
+.sl { position: absolute; left: 0; width: 100%; height: 62px; cursor: ew-resize; touch-action: none; }
+.sl .g { position: absolute; left: calc(50% - 15px); top: 0; width: 30px; height: 18px; overflow: visible; }
 .sl .tr { position: absolute; left: 0; right: 0; top: 24px; height: 2px; background: rgba(255,255,255,.45); border-radius: 1px; }
 .sl .fi { position: absolute; top: 23px; height: 4px; background: #fff; border-radius: 2px; }
 .sl .ce { position: absolute; top: 20px; width: 1px; height: 10px; background: rgba(255,255,255,.55); }
@@ -76,5 +80,24 @@ button:focus-visible, input:focus-visible { outline: 2px solid #ADCFDE; outline-
   box-shadow: 0 0 0 5px rgba(255,255,255,.28); }
 .sl .lb { position: absolute; left: 0; top: 34px; font-size: 13px; }
 .sl .vl { position: absolute; right: 0; top: 34px; font-size: 13px; color: rgba(255,255,255,.75); font-variant-numeric: tabular-nums; }
-.title { position: absolute; right: 23px; top: 566px; font-size: 38px; font-weight: 300; letter-spacing: -.4px; white-space: nowrap; }
-.sub { position: absolute; left: 933px; width: 244px; top: 616px; display: flex; justify-content: space-between; font-size: 11.5px; color: rgba(255,255,255,.85); }
+.title { position: absolute; right: 0; bottom: 14px; font-size: 38px; font-weight: 300; letter-spacing: -.4px; white-space: nowrap; }
+.sub { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-between; font-size: 11.5px; color: rgba(255,255,255,.85); }
+
+/* Phone layout: edge to edge, bigger type */
+.wide #panel { position: static; background: none; }
+.wide .pill, .wide #col { top: 14px; }
+.wide #bar { position: absolute; left: 0; top: 14px; width: 76px; height: 598px; padding: 0; flex-direction: column; gap: 14px; }
+.wide #play { width: 76px; height: 92px; flex: none; background: var(--btn); }
+.wide #play.playing { background: var(--accent); }
+.wide #play svg { width: 34px; height: 34px; }
+.wide .seg { flex-direction: column; width: 76px; background: var(--btn); }
+.wide .seg button { height: 76px; padding: 0; font-size: 20px; }
+.wide #status { display: none; }
+.wide .ro { font-size: 19px; line-height: 24px; top: 28px; }
+.wide .aux { top: 112px; height: 38px; }
+.wide .aux i { top: 15px; } .wide .aux b { top: 14px; } .wide .aux u { top: 16px; width: 14px; height: 14px; margin: -7px 0 0 -7px; }
+.wide .xy .ttl { font-size: 15px; } .wide .xy .axx, .wide .xy .axy { font-size: 14px; }
+.wide .btn { font-size: 19px; }
+.wide .sl .lb, .wide .sl .vl { font-size: 17px; top: 35px; }
+.wide .sl .th { width: 16px; height: 16px; margin: -8px 0 0 -8px; }
+.wide .sub { font-size: 14px; } .wide .title { bottom: 17px; }

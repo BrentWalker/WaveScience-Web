@@ -76,7 +76,7 @@
   root.WSProduct = {
     name: 'Wave Science',
     subtitle: 'wave motion send bus',
-    version: 'web 0.1',
+    version: 'web 0.2',
     SlotsReorderable: false,
     HasSidechain: false,
     slots: slots,

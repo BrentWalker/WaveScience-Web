@@ -29,6 +29,7 @@
   function ensureAudio() { return ready || (ready = setupAudio()); }
   async function setupAudio() {
     ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    goFullscreen();
     ctx.resume();                      // must happen inside the tap on iOS
     try {
       if (window.WS_WORKLET_TEXT) {
@@ -104,7 +105,7 @@
     $('play').classList.toggle('playing', on);
     $('play').setAttribute('aria-label', on ? 'stop' : 'play');
   }
-  function status(t) { $('status').textContent = t; }
+  function status(t) { $('status').textContent = t; if (t && $('app').classList.contains('wide')) flash(t); }
   function selectSource(s) {
     source = s;
     document.querySelectorAll('#source button').forEach(b => b.classList.toggle('on', b.dataset.src === s));
@@ -137,10 +138,19 @@
   const panel = $('panel');
   const BOX = 178, BX = 12, BY = 146;
 
+  // Pointer position inside an element as 0..1 across and down. On a phone
+  // held upright the whole app is turned 90 degrees, so the axes swap.
+  let turned = false;
+  function within(e, el) {
+    const r = el.getBoundingClientRect();
+    return turned
+      ? { u: (e.clientY - r.top) / r.height, v: (r.right - e.clientX) / r.width }
+      : { u: (e.clientX - r.left) / r.width, v: (e.clientY - r.top) / r.height };
+  }
+
   const pills = SLOTS.map((def, s) => {
     const el = document.createElement('div');
     el.className = 'pill';
-    el.style.left = (22 + s * 228) + 'px';
     el.style.background = def.colour;
     el.innerHTML = '<div class="ro"><div class="rx"></div><div class="ry"></div></div>' +
       '<div class="sw">' + window.WSIcons.glyphs[def.key].map((g, m) =>
@@ -156,8 +166,8 @@
 
     let drag = false, lastTap = 0;
     const move = e => {
-      const r = p.xy.getBoundingClientRect();
-      setPad(s, clamp((e.clientX - r.left) / r.width), clamp(1 - (e.clientY - r.top) / r.height));
+      const q = within(e, p.xy);
+      setPad(s, clamp(q.u), clamp(1 - q.v));
     };
     el.addEventListener('pointerdown', e => {
       if (e.target.closest('.sw, .aux')) return;
@@ -188,8 +198,8 @@
   function slider(el, inset, set, reset, done) {
     let drag = false, lastTap = 0;
     const move = e => {
-      const r = el.getBoundingClientRect(), i = inset * r.width / el.offsetWidth;
-      set(clamp((e.clientX - r.left - i) / (r.width - 2 * i)));
+      const i = inset / el.offsetWidth;
+      set(clamp((within(e, el).u - i) / (1 - 2 * i)));
     };
     el.addEventListener('pointerdown', e => {
       const now = performance.now();
@@ -270,7 +280,10 @@
     { id: 'outputGain', label: 'output', min: GAIN_MIN, max: GAIN_MAX, def: 0, detent: gainUnity, glyph: 'level', fmt: gainText, step: 0.1 }
   ];
 
-  panel.insertAdjacentHTML('beforeend',
+  const col = document.createElement('div');
+  col.id = 'col';
+  panel.appendChild(col);
+  col.insertAdjacentHTML('beforeend',
     '<button class="btn" id="name">init</button><input class="btn" id="edit" type="text" maxlength="24" aria-label="preset name" hidden>' +
     '<button class="btn" id="prev" aria-label="previous preset"><svg viewBox="0 0 18 18"><path d="M11 4L6 9L11 14"/></svg></button>' +
     '<button class="btn" id="save">save</button>' +
@@ -279,11 +292,11 @@
 
   rows.forEach((row, i) => {
     const el = row.el = document.createElement('div');
-    el.className = 'sl'; el.style.top = (160 + i * 67) + 'px';
+    el.className = 'sl'; el.style.top = (128 + i * 67) + 'px';
     el.innerHTML = '<svg class="g" viewBox="-4 -1 30 18"></svg><div class="tr"></div>' +
-      (row.detent !== undefined ? '<div class="ce" style="left:' + (row.detent * 244) + 'px"></div>' : '') +
+      (row.detent !== undefined ? '<div class="ce" style="left:' + (row.detent * 100) + '%"></div>' : '') +
       '<div class="fi"></div><div class="th"></div><span class="lb">' + row.label + '</span><span class="vl"></span>';
-    panel.appendChild(el);
+    col.appendChild(el);
     slider(el, 0, n => {
       if (row.detent !== undefined && Math.abs(n - row.detent) < 0.02) return setRow(row, row.def);
       setRow(row, Math.round((row.min + n * (row.max - row.min)) / row.step) * row.step);
@@ -293,8 +306,8 @@
   function renderRow(row) {
     const v = state[row.id], n = (v - row.min) / (row.max - row.min), q = c => row.el.querySelector(c);
     const from = row.id === 'tone' || row.id === 'stereo' ? 0.5 : 0;
-    q('.th').style.left = (n * 244) + 'px';
-    q('.fi').style.left = (Math.min(n, from) * 244) + 'px'; q('.fi').style.width = (Math.abs(n - from) * 244) + 'px';
+    q('.th').style.left = (n * 100) + '%';
+    q('.fi').style.left = (Math.min(n, from) * 100) + '%'; q('.fi').style.width = (Math.abs(n - from) * 100) + '%';
     q('.g').innerHTML = glyphDraw[row.glyph](n);
     q('.vl').textContent = row.fmt(v);
   }
@@ -334,7 +347,7 @@
     if ($('edit').hidden) return;
     const name = $('edit').value.trim();
     $('edit').hidden = true; $('name').hidden = false;
-    window.scrollTo(0, 0);
+    window.scrollTo(0, 0); fit();
     if (!save || !name) return;
     const at = user.findIndex(p => p.name === name), entry = { name: name, state: copy(state) };
     if (at >= 0) user[at] = entry; else user.push(entry);
@@ -359,10 +372,68 @@
     requestAnimationFrame(frame);
   }
 
+  // ---------- Landscape only, edge to edge on phones ----------
+  // Browsers will not let a page lock an iPhone's orientation, so a touch
+  // screen held upright gets the landscape app turned on its side.
+  // "wide" is the phone layout: transport on the left, everything spread
+  // across the full width. Squarer screens keep the bar above the panel.
+  const touch = window.matchMedia('(pointer: coarse)');
+  const probe = document.createElement('div');
+  probe.id = 'insets';
+  document.body.appendChild(probe);
+
   function fit() {
-    const r = $('stage').getBoundingClientRect();
-    $('app').style.transform = 'scale(' + Math.min(r.width / 1224, r.height / 737) + ')';
+    if ($('edit') && !$('edit').hidden) return;       // keyboard is up
+    const vw = window.innerWidth, vh = window.innerHeight;
+    turned = touch.matches && vh > vw;
+    const W = turned ? vh : vw, H = turned ? vw : vh;
+    const cs = getComputedStyle(probe), px = k => parseFloat(cs['padding' + k]) || 0;
+    // Screen edges as the app sees them. Turned: left = top of the phone.
+    let [l, t, rt, b] = turned ? [px('Top'), px('Right'), px('Bottom'), px('Left')] : [px('Left'), px('Top'), px('Right'), px('Bottom')];
+    // Phones report the notch gap on both sides. Only one side has it.
+    if (!turned && l > 30 && rt > 30) {
+      if (window.orientation === 90) rt = 30; else if (window.orientation === -90) l = 30;
+    }
+    l = Math.max(l, 12); rt = Math.max(rt, 12); b = Math.min(b, 8);
+    const w = W - l - rt, h = H - t - b, wide = w / h > 1.75;
+    const app = $('app'), stage = $('stage');
+    stage.style.width = W + 'px'; stage.style.height = H + 'px';
+    stage.style.transform = turned ? 'translateX(' + vw + 'px) rotate(90deg)' : 'none';
+    app.classList.toggle('wide', wide);
+    document.body.classList.toggle('wide', wide);
+
+    let scale, lw, lh, first, step, colLeft, colWidth;
+    if (wide) {
+      scale = Math.min(h / 626, w / 1230);
+      lw = w / scale; lh = 626;
+      const extra = lw - 1230;
+      colWidth = 244 + Math.min(130, extra * 0.4);
+      const gap = (lw - 76 - colWidth - 4 * 202) / 5;
+      first = 76 + gap; step = 202 + gap; colLeft = lw - colWidth;
+    } else {
+      scale = Math.min(w / 1200, (h - 16) / 721);
+      lw = 1200; lh = 721; first = 22; step = 228; colLeft = 933; colWidth = 244;
+    }
+    app.style.width = lw + 'px'; app.style.height = lh + 'px';
+    app.style.transform = 'translate(' + (l + (w - lw * scale) / 2) + 'px,' + (t + (h - lh * scale) / 2) + 'px) scale(' + scale + ')';
+    pills.forEach((p, s) => { p.el.style.left = (first + s * step) + 'px'; });
+    col.style.left = colLeft + 'px'; col.style.width = colWidth + 'px';
+    const ttl = col.querySelector('.title');
+    ttl.style.fontSize = '38px';
+    ttl.style.fontSize = Math.min(44, Math.floor(38 * colWidth / ttl.offsetWidth * 10) / 10) + 'px';
+  }
+
+  // Android can hide the browser bars and really lock the rotation. iPhone
+  // gets the same from Add to Home Screen.
+  function goFullscreen() {
+    const d = document.documentElement;
+    if (!touch.matches || !d.requestFullscreen || document.fullscreenElement) return;
+    try {
+      d.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation.lock('landscape')).catch(() => {});
+    } catch (e) {}
   }
   window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', () => { fit(); setTimeout(fit, 300); });
+  if (document.fonts) document.fonts.ready.then(fit);
   fit(); renderAll(); requestAnimationFrame(frame);
 })();
