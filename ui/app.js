@@ -29,7 +29,6 @@
   function ensureAudio() { return ready || (ready = setupAudio()); }
   async function setupAudio() {
     ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
-    goFullscreen();
     ctx.resume();                      // must happen inside the tap on iOS
     try {
       if (window.WS_WORKLET_TEXT) {
@@ -78,9 +77,22 @@
   function micOff() {
     if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
   }
+  // iOS only wakes audio inside a tap, and pauses it while the file picker
+  // is open. Outside a tap resume() may never answer, so never wait on it
+  // for long.
+  async function awake() {
+    if (ctx.state === 'running') return true;
+    await Promise.race([ctx.resume().catch(() => {}), new Promise(ok => setTimeout(ok, 500))]);
+    return ctx.state === 'running';
+  }
+  // Call first thing in any tap that leads to sound.
+  function unlock() {
+    if (ctx) ctx.resume().catch(() => {});
+    else ensureAudio().catch(() => {});
+  }
   async function start() {
     try { await ensureAudio(); } catch (e) { status('audio is blocked here'); return false; }
-    if (ctx.state !== 'running') await ctx.resume();
+    if (!await awake()) { stopSources(); status(source === 'file' ? 'loaded, press play' : 'press play again'); return false; }
     stopSources();
     if (source !== 'mic') micOff();
     if (source === 'mic') {
@@ -92,7 +104,6 @@
       status('use headphones with the mic');
       return true;
     }
-    if (source === 'file' && !fileBuffer) { $('fileInput').click(); return false; }
     const buf = source === 'file' ? fileBuffer : demo[source] || (demo[source] = await window.WSDemo[source](ctx.sampleRate));
     const n = ctx.createBufferSource();
     n.buffer = buf; n.loop = true; n.connect(node); n.start();
@@ -111,24 +122,30 @@
     document.querySelectorAll('#source button').forEach(b => b.classList.toggle('on', b.dataset.src === s));
   }
   $('play').addEventListener('click', async () => {
+    if (!playing && source === 'file' && !fileBuffer) selectSource('keys');
+    unlock(); goFullscreen();
     if (playing) { stopSources(); micOff(); showPlaying(false); status(''); }
     else showPlaying(await start());
   });
   document.querySelectorAll('#source button').forEach(b => b.addEventListener('click', async () => {
     const s = b.dataset.src;
+    unlock();
     if (s === 'file') { $('fileInput').click(); return; }
     selectSource(s);
     if (playing) showPlaying(await start());
   }));
   $('fileInput').addEventListener('change', async e => {
     const f = e.target.files[0];
-    e.target.value = '';
     if (!f) return;
     status('loading');
+    let bytes;
+    // Read before clearing the picker: iOS can drop its copy of the file.
+    try { bytes = await f.arrayBuffer(); } catch (err) { status('could not read that file'); return; }
+    finally { e.target.value = ''; }
     try {
       await ensureAudio();
-      fileBuffer = await ctx.decodeAudioData(await f.arrayBuffer());
-    } catch (err) { status('that file did not load'); return; }
+      fileBuffer = await ctx.decodeAudioData(bytes);
+    } catch (err) { status('not a playable audio file'); return; }
     selectSource('file');
     showPlaying(await start());
     if (playing) status(f.name.length > 40 ? f.name.slice(0, 38) + '...' : f.name);
